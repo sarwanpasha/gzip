@@ -9,9 +9,10 @@ import pandas as pd
 from common import ensure_dir, load_config, p, read_json
 
 NICE = {"human_dna": "Human DNA", "coronavirus_host": "Coronavirus Host", "spike7k": "Spike7k", "gisaid_spike": "GISAID spike"}
-FAM_ORDER = {"ours": 0, "foundation": 1, "simple": 2, "ablation": 3, "control_labels": 4,
-             "control_residues": 5, "control_random": 6, "transductive": 7}
-CLF_ORDER = ["SVM", "NB", "MLP", "KNN", "RF", "LR", "DT", "kNN-NCD"]
+FAM_ORDER = {"ours": 0, "foundation": 1, "prior": 2, "simple": 3, "ablation": 4, "control_labels": 5,
+             "control_residues": 6, "control_random": 7, "transductive": 8}
+CLF_ORDER = ["SVM", "NB", "MLP", "KNN", "RF", "LR", "DT", "kNN-NCD", "fine-tuned"]
+MAIN = "+KPCA-elementwise500"
 
 
 def esc(s):
@@ -37,7 +38,7 @@ def write(path, body):
 
 
 def main_tables(S, od):
-    keep = ["ours", "foundation", "simple"]
+    keep = ["ours", "foundation", "prior", "simple"]
     for (ds, sc), d in S.groupby(["dataset", "scheme"]):
         d = d[d.family.isin(keep)].copy()
         d["fo"] = d.family.map(FAM_ORDER)
@@ -110,7 +111,7 @@ def cluster_stats_table(cfg, od):
 
 
 def paired_table(P, od):
-    d = P[(P.metric == "f1_m") & (P.other_family.isin(["foundation", "simple"]))].copy()
+    d = P[(P.metric == "f1_m") & (P.other_family.isin(["foundation", "prior", "simple"]))].copy()
     lines = [r"\begin{table}[!ht]", r"\centering", r"\resizebox{\textwidth}{!}{%", r"\begin{tabular}{lllcccc}", r"\toprule",
              r"Dataset & Split & Ours vs. & $\Delta$ F1 (macro) [95\% CI] & Cohen's $d_z$ & $p$ (paired $t$) & $p$ (Holm) \\", r"\midrule"]
     for _, r in d.sort_values(["dataset", "scheme", "other"]).iterrows():
@@ -145,6 +146,44 @@ def sensitivity_table(G, B, od):
         write(od / f"sensitivity_{ds}.tex", "\n".join(lines))
 
 
+def main_sensitivity_table(Q, B, od):
+    """Validation accuracy of the main method over sigma (kernel exp(-D'^2/(2 sigma^2))) and k."""
+    for ds, g in Q.groupby("dataset"):
+        b = B[(B.dataset == ds) & (B.scheme == "random") & (B.family == "ours")]
+        if b.empty:
+            continue
+        comp = b.loc[b.val_f1_m_mean.idxmax()].representation.split("+")[0]
+        g = g[g.compressor == comp]
+        piv = g.groupby(["sigma", "k"]).val_acc.mean().unstack()
+        best = piv.max().max()
+        lines = [r"\begin{table}[!ht]", r"\centering", r"\begin{tabular}{l" + "c" * piv.shape[1] + "}", r"\toprule",
+                 r"$\sigma$ $\backslash$ $k$ & " + " & ".join(str(c) for c in piv.columns) + r" \\", r"\midrule"]
+        for s_, row in piv.iterrows():
+            cells = ["N/A" if pd.isna(v) else ((r"\textbf{%.3f}" % v) if np.isclose(v, best) else f"{v:.3f}") for v in row.values]
+            lines.append(f"{s_:g} & " + " & ".join(cells) + r" \\")
+        lines += [r"\bottomrule", r"\end{tabular}",
+                  rf"\caption{{Validation accuracy on {NICE.get(ds, ds)} ({comp}) for the kernel $\exp(-D'^2/(2\sigma^2))$ over the bandwidth $\sigma$ and the number of kernel-PCA components $k$, fitted on the training partition (mean over {int(g.seed.nunique())} random-split runs; logistic regression). The settings used in all other tables are $\sigma=1$ and $k=\min(500, n_\mathrm{{train}}/4)$. The test partition is not used.}}",
+                  rf"\label{{tbl_sensitivity_main_{ds}}}", r"\end{table}", ""]
+        write(od / f"sensitivity_main_{ds}.tex", "\n".join(lines))
+
+
+def psd_table(Pq, od):
+    d = Pq[Pq.scheme == "random"].groupby(["dataset", "compressor"]).agg(
+        n_train=("n_train", "median"), min_eig=("min_eig_centered", "mean"), min_eig_min=("min_eig_centered", "min"),
+        max_eig=("max_eig_centered", "mean"), n_neg=("n_negative", "mean"), neg_frac=("negative_mass_fraction", "mean"),
+        kept=("kpca_components", "median"), kept_min=("min_eig_among_kept_components", "min")).reset_index()
+    lines = [r"\begin{table}[!ht]", r"\centering", r"\resizebox{\textwidth}{!}{%", r"\begin{tabular}{llcccccc}", r"\toprule",
+             r"Dataset & Compressor & $n_\mathrm{train}$ & Smallest eigenvalue (worst run) & Largest eigenvalue & Negative eigenvalues & Negative mass & Smallest kept eigenvalue \\",
+             r"\midrule"]
+    for _, r in d.iterrows():
+        lines.append(f"{NICE.get(r.dataset, r.dataset)} & {r.compressor} & {r.n_train:.0f} & {r.min_eig:.3g} ({r.min_eig_min:.3g}) & {r.max_eig:.3g} & "
+                     f"{r.n_neg:.0f} & {100 * r.neg_frac:.2f}\\% & {r.kept_min:.3g} ({r.kept:.0f} comp.) \\\\")
+    lines += [r"\bottomrule", r"\end{tabular}}",
+              r"\caption{Eigenvalues of the centered training kernel $\exp(-D'^2/2)$ (random split, mean over runs). Negative mass: $\sum|\lambda_{<0}| / \sum|\lambda|$. Kernel PCA keeps only the leading components, whose eigenvalues are all positive (last column: smallest kept eigenvalue over all runs).}",
+              r"\label{tbl_psd}", r"\end{table}", ""]
+    write(od / "psd_main_kernel.tex", "\n".join(lines))
+
+
 def controls_table(cfg, S, od):
     lines = [r"\begin{table}[!ht]", r"\centering", r"\resizebox{\textwidth}{!}{%", r"\begin{tabular}{lcccccc}", r"\toprule",
              r"Dataset & Observed F1 (macro) & Shuffled labels & Shuffled residues & Random features & Permutation null mean (95th pct.) & $p$ \\", r"\midrule"]
@@ -160,7 +199,7 @@ def controls_table(cfg, S, od):
             r = s[s.representation == rep]
             return ms(r.iloc[0], "f1_m") if len(r) else "N/A"
         lines.append(f"{NICE.get(ds, ds)} & {get(n['representation'])} & {get(n['representation'] + ' [shuffled labels]')} & "
-                     f"{get(comp + '+KPCA [shuffled residues]')} & {get('Random Gaussian features')} & "
+                     f"{get(n['representation'] + ' [shuffled residues]')} & {get('Random Gaussian features')} & "
                      f"{n['null_f1_m_mean']:.3f} ({n['null_f1_m_p95']:.3f}) & {n['p_f1_m']:.3g} \\\\")
     lines += [r"\bottomrule", r"\end{tabular}}",
               r"\caption{Control experiments (macro-F1, test partition, random split) for the best compression-based configuration of each dataset. Shuffled residues: each sequence is randomly permuted (composition preserved) before computing NCD. The permutation null is obtained by refitting the selected classifier on permuted training labels; $p = (1 + \#\{\mathrm{null} \geq \mathrm{observed}\}) / (1 + N)$.}",
@@ -215,11 +254,17 @@ def main():
     B = pd.read_csv(sd / "best_by_validation.csv")
     main_tables(S, od)
     best_table(B, od, ["ours", "ablation", "transductive"], "ablations.tex",
-               "Ablation of the representation pipeline (best classifier per row selected on validation). dist: NCD distance profile to the training sequences used directly; PCA: linear PCA of the profile; KPCA: Gaussian kernel on profiles + kernel PCA (proposed); KPCA-direct: Gaussian applied elementwise to NCD distances; kNN-NCD: nearest neighbours on NCD; KPCA-elementwise500: elementwise kernel with fixed bandwidth and 500 components, fitted on training sequences; KPCA-transductive: the same but fitted on all sequences before splitting.",
+               "Ablation of the representation pipeline (best classifier per row selected on validation). KPCA-elementwise500 (proposed): kernel exp(-D'^2/2) applied elementwise to NCD distances, kernel PCA with min(500, n/4) components fitted on the training sequences; KPCA-transductive: the same but fitted on all sequences before splitting; dist: NCD distance profile to the training sequences used directly; PCA: linear PCA of the profile; KPCA: Gaussian kernel on distance profiles (bandwidth and components selected on validation); KPCA-direct: elementwise Gaussian with bandwidth selected on validation; kNN-NCD: nearest neighbours on NCD.",
                "tbl_ablation")
-    best_table(B[B.scheme != "random"], od, ["ours", "foundation", "simple"], "cluster_results.tex",
+    best_table(B[~B.scheme.isin(["random", "temporal"])], od, ["ours", "foundation", "prior", "simple"], "cluster_results.tex",
                "Results under cluster-disjoint splits for all representations (best classifier per row selected on validation).",
                "tbl_cluster_split")
+    best_table(B[B.dataset == "gisaid_spike"], od, ["ours", "foundation", "prior", "simple"], "gisaid_results.tex",
+               "GISAID spike benchmark: random split and date-based split (test sequences of each lineage collected on or after its latest training sequence), same sequences in both (best classifier per row selected on validation).",
+               "tbl_gisaid")
+    best_table(B, od, ["ours", "foundation", "prior", "simple"], "overview.tex",
+               "All datasets and split schemes: best configuration of every representation (classifier selected on validation).",
+               "tbl_overview")
     cluster_stats_table(cfg, od)
     P = pd.read_csv(sd / "paired_tests.csv") if (sd / "paired_tests.csv").stat().st_size > 5 else pd.DataFrame()
     if not P.empty:
@@ -227,6 +272,10 @@ def main():
     G = pd.read_csv(sd / "kernel_grid_validation.csv") if (sd / "kernel_grid_validation.csv").stat().st_size > 5 else pd.DataFrame()
     if not G.empty:
         sensitivity_table(G, B, od)
+    for name, fn in (("main_kernel_sensitivity.csv", main_sensitivity_table), ("main_kernel_psd.csv", psd_table)):
+        f = sd / name
+        if f.exists():
+            fn(pd.read_csv(f), B, od) if fn is main_sensitivity_table else fn(pd.read_csv(f), od)
     controls_table(cfg, S, od)
     T = pd.read_csv(sd / "timing.csv") if (sd / "timing.csv").stat().st_size > 5 else pd.DataFrame()
     timing_table(T, od)

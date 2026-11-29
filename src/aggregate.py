@@ -3,13 +3,18 @@ statistical comparisons with Holm correction, kernel-grid sensitivity, timing an
 
 Selection rule (no test information): for every representation, the classifier with the highest
 mean VALIDATION macro-F1 is its 'best' configuration. 'Ours' = best compression-based KPCA
-representation by validation macro-F1. Each run (seed) uses a different data split and a different
+representation by validation macro-F1, where the compression-based representation is the
+elementwise kernel exp(-D'^2/2) with kernel PCA (min(500, n_train/4) components) fitted on the
+training partition ("+KPCA-elementwise500"); the row kernel on distance profiles ("+KPCA") is an
+ablation. Earlier result files labelled families differently, so families are re-derived here
+from the representation name. Each run (seed) uses a different data split and a different
 model random seed; comparisons are paired by seed (identical splits for all methods).
 """
 import argparse
 import warnings
 warnings.filterwarnings("ignore")
 import json
+import re
 
 import numpy as np
 import pandas as pd
@@ -40,9 +45,13 @@ def load_all(cfg):
             continue
         d = pd.read_csv(f)
         d["dataset"], d["scheme"] = f.parent.parent.name, f.parent.name
-        d["seed"] = int(f.stem.replace("seed", ""))
+        d["seed"] = int(re.match(r"seed(\d+)", f.stem).group(1))
         frames.append(d)
-    return pd.concat(frames, ignore_index=True)
+    R = pd.concat(frames, ignore_index=True)
+    rep = R["representation"].astype(str)
+    R.loc[rep.str.endswith("+KPCA-elementwise500"), "family"] = "ours"
+    R.loc[rep.str.endswith("+KPCA"), "family"] = "ablation"
+    return R
 
 
 def summarize(R):
@@ -185,6 +194,11 @@ def main():
             s["test_fraction_above_threshold"] = xs["fraction_test_above_threshold"]
         cl.append({k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in s.items()})
     pd.DataFrame(cl).to_csv(out / "cluster_stats.csv", index=False)
+    kc = p(cfg, "results", "kernel_checks")
+    for kind in ("psd", "sensitivity"):
+        fs = sorted(kc.glob(f"*_{kind}.csv")) if kc.exists() else []
+        if fs:
+            pd.concat([pd.read_csv(f) for f in fs]).to_csv(out / f"main_kernel_{kind}.csv", index=False)
     print("wrote", out)
 
 

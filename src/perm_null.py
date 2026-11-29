@@ -34,12 +34,18 @@ def main():
     y = df["label"].astype(str).to_numpy()
     sp = {k: np.array(v) for k, v in read_json(p(cfg, "data", "splits", a.ds, "random", "seed0.json")).items() if k != "stats"}
     D = np.load(p(cfg, "data", "ncd", a.ds, comp, "D.npy"), mmap_mode="r")
-    rk = F.RowKernelPCA(meta["sigma2_mult"], meta["k"]).fit(F.profiles(D, sp["train"], sp["train"]))
-    Zte = rk.transform(F.profiles(D, sp["test"], sp["train"]))
+    if best.representation.endswith("+KPCA-elementwise500"):
+        from sklearn.decomposition import KernelPCA
+        kp = KernelPCA(n_components=min(500, max(2, len(sp["train"]) // 4)), kernel="precomputed", random_state=0)
+        Ztr = kp.fit_transform(np.exp(-F.profiles(D, sp["train"], sp["train"]) ** 2 / 2.0))
+        Zte = kp.transform(np.exp(-F.profiles(D, sp["test"], sp["train"]) ** 2 / 2.0))
+    else:
+        rk = F.RowKernelPCA(meta["sigma2_mult"], meta["k"]).fit(F.profiles(D, sp["train"], sp["train"]))
+        Ztr, Zte = rk.Z_tr, rk.transform(F.profiles(D, sp["test"], sp["train"]))
     ytr, yte = y[sp["train"]], y[sp["test"]]
 
     def run(labels, seed):
-        m = C.make(best.classifier, params, seed).fit(rk.Z_tr, labels)
+        m = C.make(best.classifier, params, seed).fit(Ztr, labels)
         pr = m.predict(Zte)
         return C.metrics(yte, pr, C.scores(m, Zte), m.classes_)
 

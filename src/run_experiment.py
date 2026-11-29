@@ -56,6 +56,8 @@ def main():
     ap.add_argument("--scheme")
     ap.add_argument("--seed", type=int)
     ap.add_argument("--classifiers", nargs="*")
+    ap.add_argument("--redo-classifiers", nargs="*", default=[],
+                    help="delete existing rows of these classifiers first, then recompute them")
     a = ap.parse_args()
     cfg = load_config(a.config)
     if a.task >= 0:
@@ -73,6 +75,9 @@ def main():
     done = set()
     if out_csv.exists():
         prev = pd.read_csv(out_csv)
+        if a.redo_classifiers:
+            prev = prev[~prev["classifier"].isin(a.redo_classifiers)]
+            prev.to_csv(out_csv, index=False)
         done = set(zip(prev["representation"], prev["classifier"]))
     meta = {"dataset": ds, "scheme": scheme, "seed": seed,
             "n_train": int(len(sp["train"])), "n_val": int(len(sp["val"])), "n_test": int(len(sp["test"])),
@@ -101,7 +106,7 @@ def main():
         cm = {"sigma2_mult": m, "k": k, "sigma2": rk.sigma2, "kpca_fit_s": fit_s,
               "projection_s_per_seq_excluding_ncd": proj_s,
               "row_kernel_min_eig_centered": F.min_eig(rk.K_tr, center=True)}
-        reps[f"{comp}+KPCA"] = (rk.Z_tr, Zva, Zte, "ours")
+        reps[f"{comp}+KPCA"] = (rk.Z_tr, Zva, Zte, "ablation")  # row kernel on distance profiles
         # ablations
         reps[f"{comp}+dist"] = (phi["train"], phi["val"], phi["test"], "ablation")
         Ptr, (Pva, Pte) = F.linear_pca(phi["train"], [phi["val"], phi["test"]], k)
@@ -121,10 +126,14 @@ def main():
             del Kall, Zall
         # same elementwise kernel and 500 components, but fitted on the training partition only
         # (isolates the effect of fitting on all sequences)
-        kp = KernelPCA(n_components=min(500, max(2, len(sp["train"]) // 4)), kernel="precomputed", random_state=0)
+        # MAIN METHOD (original kernel, fitted on the training partition only)
+        nk = min(500, max(2, len(sp["train"]) // 4))
+        kp = KernelPCA(n_components=nk, kernel="precomputed", random_state=0)
         Ztr = kp.fit_transform(np.exp(-(phi["train"] ** 2) / 2.0))
-        reps[f"{comp}+KPCA-elementwise500"] = (Ztr, kp.transform(np.exp(-(phi["val"] ** 2) / 2.0)),
-                                               kp.transform(np.exp(-(phi["test"] ** 2) / 2.0)), "ablation")
+        Ze = (Ztr, kp.transform(np.exp(-(phi["val"] ** 2) / 2.0)), kp.transform(np.exp(-(phi["test"] ** 2) / 2.0)))
+        reps[f"{comp}+KPCA-elementwise500"] = (*Ze, "ours")
+        reps[f"{comp}+KPCA-elementwise500 [shuffled labels]"] = (*Ze, "control_labels",
+                                                             np.random.default_rng(30_000 + seed).permutation(len(sp["train"])))
         # controls
         perm = rng.permutation(len(sp["train"]))
         reps[f"{comp}+KPCA [shuffled labels]"] = (rk.Z_tr, Zva, Zte, "control_labels", perm)
@@ -134,6 +143,10 @@ def main():
             ph = {part: F.profiles(Ds, sp[part], sp["train"]) for part in ("train", "val", "test")}
             rs = F.RowKernelPCA(m, k).fit(ph["train"])
             reps[f"{comp}+KPCA [shuffled residues]"] = (rs.Z_tr, rs.transform(ph["val"]), rs.transform(ph["test"]), "control_residues")
+            kps = KernelPCA(n_components=nk, kernel="precomputed", random_state=0)
+            Zs = kps.fit_transform(np.exp(-(ph["train"] ** 2) / 2.0))
+            reps[f"{comp}+KPCA-elementwise500 [shuffled residues]"] = (Zs, kps.transform(np.exp(-(ph["val"] ** 2) / 2.0)),
+                                                                       kps.transform(np.exp(-(ph["test"] ** 2) / 2.0)), "control_residues")
         meta["compressors"][comp] = cm
         del D
 

@@ -6,7 +6,8 @@ set -uo pipefail
 W=$(cd "$(dirname "$0")/.." && pwd)
 CONDA=${CONDA:-$(command -v conda || echo $HOME/miniconda3/bin/conda)}
 mkdir -p $W/tools/seqvec $W/tools/proteinbert $W/tools/tmp
-# keep temporary files and caches inside the project folder (system /tmp and home may be small)
+# keep temporary files and caches inside the project folder (system /tmp and home may be small).
+# If conda cannot write to ~/.cache, run with HOME=$W/tools/home XDG_CACHE_HOME=$W/tools/home/.cache
 export TMPDIR=$W/tools/tmp PIP_CACHE_DIR=$W/tools/tmp/pip CONDA_PKGS_DIRS=$W/tools/tmp/conda_pkgs
 
 # ---- SeqVec
@@ -16,7 +17,10 @@ fi
 # SEQVEC_GPU=1 installs the CUDA 10.1 build (works on older GPUs such as the Tesla K80)
 if [ "${SEQVEC_GPU:-0}" = 1 ]; then TORCH="torch==1.4.0"; else TORCH="torch==1.4.0+cpu"; fi
 $W/tools/env_seqvec/bin/pip install --no-cache-dir "$TORCH" -f https://download.pytorch.org/whl/torch_stable.html
-$W/tools/env_seqvec/bin/pip install --no-cache-dir "allennlp==0.9.0" "overrides==3.1.0"
+# compiled dependencies (spaCy 2.1 and friends) from conda-forge: on older systems pip would try to
+# build them from source with a Cython that no longer supports Python 3.7
+$CONDA install -y -p $W/tools/env_seqvec -c conda-forge "spacy>=2.1.0,<2.2" "cython<3" jsonnet scikit-learn
+$W/tools/env_seqvec/bin/pip install --no-cache-dir --no-build-isolation "allennlp==0.9.0" "overrides==3.1.0"
 # model files: the links in the SeqVec repository (rostlab.org/~deepppi/seqvec.zip) no longer
 # resolve; bio_embeddings (Dallago et al. 2021, same group) serves the same files:
 for f in options.json weights.hdf5; do

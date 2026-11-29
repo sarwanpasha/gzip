@@ -13,7 +13,9 @@ export TMPDIR=$W/tools/tmp PIP_CACHE_DIR=$W/tools/tmp/pip CONDA_PKGS_DIRS=$W/too
 if [ ! -x $W/tools/env_seqvec/bin/python ]; then
   $CONDA create -y -p $W/tools/env_seqvec -c conda-forge python=3.7 jsonnet numpy pandas h5py
 fi
-$W/tools/env_seqvec/bin/pip install --no-cache-dir "torch==1.4.0+cpu" -f https://download.pytorch.org/whl/torch_stable.html
+# SEQVEC_GPU=1 installs the CUDA 10.1 build (works on older GPUs such as the Tesla K80)
+if [ "${SEQVEC_GPU:-0}" = 1 ]; then TORCH="torch==1.4.0"; else TORCH="torch==1.4.0+cpu"; fi
+$W/tools/env_seqvec/bin/pip install --no-cache-dir "$TORCH" -f https://download.pytorch.org/whl/torch_stable.html
 $W/tools/env_seqvec/bin/pip install --no-cache-dir "allennlp==0.9.0" "overrides==3.1.0"
 # model files: the links in the SeqVec repository (rostlab.org/~deepppi/seqvec.zip) no longer
 # resolve; bio_embeddings (Dallago et al. 2021, same group) serves the same files:
@@ -26,6 +28,7 @@ from allennlp.commands.elmo import ElmoEmbedder
 e = ElmoEmbedder('$W/tools/seqvec/options.json', '$W/tools/seqvec/weights.hdf5', cuda_device=-1)
 print('SeqVec ok', e.embed_sentence(list('MKTAYIAKQR')).shape)" && echo SEQVEC_OK
 
+[ "${SKIP_PBERT:-0}" = 1 ] && { echo SETUP_PRIOR_DONE; exit 0; }
 # ---- ProteinBERT
 [ -x $W/tools/env_pbert/bin/python ] || $W/env/bin/python -m venv $W/tools/env_pbert
 $W/tools/env_pbert/bin/pip install --no-cache-dir "tensorflow==2.15.1" protein-bert pandas scikit-learn scipy

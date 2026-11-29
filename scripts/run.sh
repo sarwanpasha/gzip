@@ -74,6 +74,8 @@ seqvec)  # SeqVec embeddings for the protein datasets (CPU, tools/env_seqvec)
       launch gzip_seqvec_${ds}_$i "export OMP_NUM_THREADS=3 GZ_NJOBS=3; $W/tools/env_seqvec/bin/python seqvec_embed.py --ds $ds --shard $i --nshards $NS && echo SEQVEC_SHARD_DONE"
     done
   done ;;
+seqvec_gpu)  # SeqVec on one GPU (GPU index SEQVEC_GPU_ID, default 0), all protein datasets in sequence
+  launch gzip_seqvec_gpu "export CUDA_VISIBLE_DEVICES=${SEQVEC_GPU_ID:-0} GZ_NJOBS=4; for ds in $(echo $DATASETS); do a=\$(python -c \"import json;print(json.load(open('$W/config.json'))['datasets']['\$ds']['alphabet'])\"); [ \$a = protein ] || continue; [ -f $W/data/emb/\$ds/seqvec.npy ] && continue; $W/tools/env_seqvec/bin/python seqvec_embed.py --ds \$ds --device cuda --shard 0 --nshards 1 && $W/tools/env_seqvec/bin/python seqvec_embed.py --ds \$ds --merge --nshards 1 || exit 1; done; echo SEQVEC_GPU_DONE" ;;
 seqvec_merge)
   for ds in $DATASETS; do [ -f $W/data/emb/$ds/seqvec_part0of${SEQVEC_SHARDS:-2}.npy ] && (cd $W/src && $W/tools/env_seqvec/bin/python seqvec_embed.py --ds $ds --merge --nshards ${SEQVEC_SHARDS:-2}); done ;;
 pbert)   # ProteinBERT fine-tuning on the protein datasets (tools/env_pbert). CPU fine-tuning is slow,

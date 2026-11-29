@@ -4,6 +4,7 @@
 # Logs: logs/<session>.log
 #
 #  CPU machine:  bash scripts/run.sh prepare | ncd | fmcpu | exp | post | status
+#                bash scripts/run.sh prior | seqvec | pbert | checks | redo_svm   (see README)
 #  GPU machine:  bash scripts/run.sh fmgpu | status
 set -euo pipefail
 W=$(cd "$(dirname "$0")/.." && pwd)
@@ -59,9 +60,40 @@ exp)
   done ;;
 post)
   launch gzip_post "export OMP_NUM_THREADS=8 GZ_NJOBS=8; python aggregate.py && for ds in $DATASETS; do python perm_null.py --ds \$ds && python timing_bench.py --ds \$ds --n-queries 20 || exit 1; done && python aggregate.py && python make_tables.py && echo POST_DONE" ;;
+prior)   # earlier-work baselines (PWM2Vec, string kernel, autoencoder, WDGRL, SeqVec) on every task
+  (cd $W/src && $PY plan.py >/dev/null)
+  PW=${PRIOR_WORKERS:-6}
+  for w in $(seq 0 $((PW-1))); do
+    launch gzip_prior_$w "export OMP_NUM_THREADS=$EXP_THREADS MKL_NUM_THREADS=$EXP_THREADS GZ_NJOBS=$EXP_THREADS; awk -v w=$w -v n=$PW 'NR%n==w' $W/results/tasks.txt | while read d s k; do python prior_baselines.py --ds \$d --scheme \$s --seed \$k || exit 1; done; echo PRIOR_DONE"
+  done ;;
+seqvec)  # SeqVec embeddings for the protein datasets (CPU, tools/env_seqvec)
+  NS=${SEQVEC_SHARDS:-2}
+  for ds in $DATASETS; do
+    a=$($PY -c "import json;print(json.load(open('$W/config.json'))['datasets']['$ds']['alphabet'])"); [ $a = protein ] || continue
+    for i in $(seq 0 $((NS-1))); do
+      launch gzip_seqvec_${ds}_$i "export OMP_NUM_THREADS=3 GZ_NJOBS=3; $W/tools/env_seqvec/bin/python seqvec_embed.py --ds $ds --shard $i --nshards $NS && echo SEQVEC_SHARD_DONE"
+    done
+  done ;;
+seqvec_merge)
+  for ds in $DATASETS; do [ -f $W/data/emb/$ds/seqvec_part0of${SEQVEC_SHARDS:-2}.npy ] && (cd $W/src && $W/tools/env_seqvec/bin/python seqvec_embed.py --ds $ds --merge --nshards ${SEQVEC_SHARDS:-2}); done ;;
+pbert)   # ProteinBERT fine-tuning on every protein task (tools/env_pbert)
+  (cd $W/src && $PY plan.py >/dev/null)
+  PB=${PBERT_WORKERS:-6}
+  PROT=$($PY -c "import json;c=json.load(open('$W/config.json'));print(' '.join(d for d,v in c['datasets'].items() if v['alphabet']=='protein'))")
+  for w in $(seq 0 $((PB-1))); do
+    launch gzip_pbert_$w "export GZ_NJOBS=$EXP_THREADS TF_CPP_MIN_LOG_LEVEL=2; grep -wE '$(echo $PROT | tr ' ' '|')' $W/results/tasks.txt | awk -v w=$w -v n=$PB 'NR%n==w' | while read d s k; do $W/tools/env_pbert/bin/python proteinbert_ft.py --ds \$d --scheme \$s --seed \$k; done; echo PBERT_DONE"
+  done ;;
+checks)  # PSD and sensitivity checks of the main kernel
+  launch gzip_checks "export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2; for ds in $DATASETS; do python kernel_checks.py psd --ds \$ds --procs ${CHECK_PROCS:-6} && python kernel_checks.py sens --ds \$ds --procs ${CHECK_PROCS:-6} || exit 1; done; echo CHECKS_DONE" ;;
+redo_svm) # recompute SVM rows (ROC-AUC from decision values everywhere) and any missing representations
+  (cd $W/src && $PY plan.py >/dev/null)
+  RW=${REDO_WORKERS:-4}
+  for w in $(seq 0 $((RW-1))); do
+    launch gzip_redo_$w "export OMP_NUM_THREADS=$EXP_THREADS OPENBLAS_NUM_THREADS=$EXP_THREADS MKL_NUM_THREADS=$EXP_THREADS GZ_NJOBS=$EXP_THREADS; awk -v w=$w -v n=$RW 'NR%n==w' $W/results/tasks.txt | while read d s k; do while pgrep -f \"run_experiment.py --ds \$d --scheme \$s --seed \$k\$\" >/dev/null; do sleep 60; done; python run_experiment.py --ds \$d --scheme \$s --seed \$k --redo-classifiers SVM || exit 1; done; echo REDO_DONE"
+  done ;;
 status)
   tmux ls 2>/dev/null | grep gzip_ || echo "no gzip_ sessions"
   for f in $W/logs/gzip_*.log; do [ -f "$f" ] && echo "== $(basename $f): $(tail -n 1 $f | cut -c1-150)"; done ;;
 *)
-  echo "usage: bash scripts/run.sh {prepare|ncd|fmgpu|fmcpu|exp|post|status}"; exit 1 ;;
+  echo "usage: bash scripts/run.sh {prepare|ncd|fmgpu|fmcpu|exp|prior|seqvec|seqvec_merge|pbert|checks|redo_svm|post|status}"; exit 1 ;;
 esac

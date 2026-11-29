@@ -68,7 +68,7 @@ fitted on the training partition only and evaluated on the same splits and class
 | Autoencoder | Xie et al., ICML 2016 | one-hot input; encoder input-512-128, mirrored decoder; MSE, Adam; early stopping on validation |
 | WDGRL | Shen et al., AAAI 2018 | one-hot input; extractor input-512-128; critic 128-64-1 with gradient penalty 10; 5 critic steps; source = training, target = unlabelled validation |
 | SeqVec | Heinzinger et al., BMC Bioinformatics 2019 | frozen ELMo; residue embeddings summed over layers, averaged over residues (1024-d) |
-| ProteinBERT | Brandes et al., Bioinformatics 2022 | authors' pretrained weights and fine-tuning procedure (frozen then unfrozen, early stopping on validation) |
+| ProteinBERT | Brandes et al., Bioinformatics 2022 | authors' pretrained weights and fine-tuning procedure (frozen then unfrozen, early stopping on validation); on CPU, so run on the first 3 runs of each split with at most 3 epochs per stage (`PBERT_SEEDS`, `PBERT_EPOCHS`) |
 
 SeqVec and ProteinBERT need their own environments: `bash scripts/setup_prior.sh`.
 

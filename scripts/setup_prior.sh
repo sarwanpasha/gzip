@@ -15,12 +15,12 @@ if [ ! -x $W/tools/env_seqvec/bin/python ]; then
 fi
 $W/tools/env_seqvec/bin/pip install --no-cache-dir "torch==1.4.0+cpu" -f https://download.pytorch.org/whl/torch_stable.html
 $W/tools/env_seqvec/bin/pip install --no-cache-dir "allennlp==0.9.0" "overrides==3.1.0"
-# model from the SeqVec repository (https://github.com/rostlab/SeqVec, "Model availability")
-if [ ! -s $W/tools/seqvec/weights.hdf5 ]; then
-  curl -fL -o $W/tools/tmp/seqvec.zip https://rostlab.org/~deepppi/seqvec.zip && \
-  (cd $W/tools/tmp && rm -rf seqvec_unzip && mkdir seqvec_unzip && cd seqvec_unzip && unzip -q ../seqvec.zip) && \
-  cp "$(find $W/tools/tmp/seqvec_unzip -name weights.hdf5 | head -1)" "$(find $W/tools/tmp/seqvec_unzip -name options.json | head -1)" $W/tools/seqvec/
-fi
+# model files: the links in the SeqVec repository (rostlab.org/~deepppi/seqvec.zip) no longer
+# resolve; bio_embeddings (Dallago et al. 2021, same group) serves the same files:
+for f in options.json weights.hdf5; do
+  [ -s $W/tools/seqvec/$f ] || curl -fL -o $W/tools/seqvec/$f http://data.bioembeddings.com/public/embeddings/embedding_models/seqvec/$f
+done
+ls -l $W/tools/seqvec
 $W/tools/env_seqvec/bin/python -c "
 from allennlp.commands.elmo import ElmoEmbedder
 e = ElmoEmbedder('$W/tools/seqvec/options.json', '$W/tools/seqvec/weights.hdf5', cuda_device=-1)
@@ -39,6 +39,6 @@ fi
 md5sum $W/tools/proteinbert/$F
 cd $W/src && $W/tools/env_pbert/bin/python -c "
 from proteinbert import load_pretrained_model
-g, enc = load_pretrained_model(local_model_dump_dir='$W/tools/proteinbert', download_model_dump_if_not_exists=False)
+g, enc = load_pretrained_model(local_model_dump_dir='$W/tools/proteinbert', local_model_dump_file_name='epoch_92400_sample_23500000.pkl', download_model_dump_if_not_exists=False)
 print('ProteinBERT ok', g.create_model(128).count_params())" && echo PBERT_OK
 echo SETUP_PRIOR_DONE

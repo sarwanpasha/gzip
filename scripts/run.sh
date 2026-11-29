@@ -76,12 +76,14 @@ seqvec)  # SeqVec embeddings for the protein datasets (CPU, tools/env_seqvec)
   done ;;
 seqvec_merge)
   for ds in $DATASETS; do [ -f $W/data/emb/$ds/seqvec_part0of${SEQVEC_SHARDS:-2}.npy ] && (cd $W/src && $W/tools/env_seqvec/bin/python seqvec_embed.py --ds $ds --merge --nshards ${SEQVEC_SHARDS:-2}); done ;;
-pbert)   # ProteinBERT fine-tuning on every protein task (tools/env_pbert)
+pbert)   # ProteinBERT fine-tuning on the protein datasets (tools/env_pbert). CPU fine-tuning is slow,
+         # so by default only the first PBERT_SEEDS runs (3) of each split, with at most PBERT_EPOCHS (3)
+         # epochs per stage (frozen, then unfrozen; early stopping on validation within that cap)
   (cd $W/src && $PY plan.py >/dev/null)
   PB=${PBERT_WORKERS:-6}
   PROT=$($PY -c "import json;c=json.load(open('$W/config.json'));print(' '.join(d for d,v in c['datasets'].items() if v['alphabet']=='protein'))")
   for w in $(seq 0 $((PB-1))); do
-    launch gzip_pbert_$w "export GZ_NJOBS=$EXP_THREADS TF_CPP_MIN_LOG_LEVEL=2; grep -wE '$(echo $PROT | tr ' ' '|')' $W/results/tasks.txt | awk -v w=$w -v n=$PB 'NR%n==w' | while read d s k; do $W/tools/env_pbert/bin/python proteinbert_ft.py --ds \$d --scheme \$s --seed \$k; done; echo PBERT_DONE"
+    launch gzip_pbert_$w "export GZ_NJOBS=$EXP_THREADS TF_CPP_MIN_LOG_LEVEL=2; grep -wE '$(echo $PROT | tr ' ' '|')' $W/results/tasks.txt | awk -v ns=${PBERT_SEEDS:-3} '\$3<ns' | awk -v w=$w -v n=$PB 'NR%n==w' | while read d s k; do $W/tools/env_pbert/bin/python proteinbert_ft.py --ds \$d --scheme \$s --seed \$k --max-epochs-per-stage ${PBERT_EPOCHS:-3}; done; echo PBERT_DONE"
   done ;;
 checks)  # PSD and sensitivity checks of the main kernel
   launch gzip_checks "export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2; for ds in $DATASETS; do python kernel_checks.py psd --ds \$ds --procs ${CHECK_PROCS:-6} && python kernel_checks.py sens --ds \$ds --procs ${CHECK_PROCS:-6} || exit 1; done; echo CHECKS_DONE" ;;

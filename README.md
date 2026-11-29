@@ -13,17 +13,20 @@ embedding, baselines, ablations, controls, statistics, timing, and table generat
 1. **NCD.** For sequences `x` and `y`, with `C(.)` the compressed length in bytes of the UTF-8 string:
    `NCD(x, y) = (C(xy) - min(C(x), C(y))) / max(C(x), C(y))`.
    Both orders are computed and averaged: `D'(x, y) = (NCD(x, y) + NCD(y, x)) / 2`.
-2. **Distance profile.** Each sequence `s` is represented by its distances to the training
-   (reference) sequences: `phi(s) = [D'(s, r) for r in train]`.
-3. **Kernel.** `K(s, t) = exp(-||phi(s) - phi(t)||^2 / sigma^2)`. This is a Gaussian (RBF) kernel
-   between real vectors, so it is positive semi-definite. `sigma^2` is a multiple of the median
-   squared distance between training profiles.
-4. **Kernel PCA.** Fitted on the training kernel only. Validation and test sequences are projected
-   out of sample using their kernel values against the training sequences.
+2. **Kernel.** The kernel is applied elementwise to the distances:
+   `K(x, y) = exp(-D'(x, y)^2 / 2)` (bandwidth sigma = 1).
+3. **Kernel PCA.** `min(500, n_train / 4)` components, fitted on the training-by-training kernel only.
+   Validation and test sequences are projected out of sample using their kernel values against
+   the training sequences (`K(new, train)`).
+4. **PSD check.** This kernel is not guaranteed to be positive semi-definite.
+   `src/kernel_checks.py psd` reports the eigenvalues of the centered training kernel
+   (smallest eigenvalue, number and mass of negative eigenvalues); kernel PCA keeps only leading
+   components, whose eigenvalues are positive. `src/kernel_checks.py sens` reports validation
+   accuracy over sigma and the number of components.
 5. **Classifier.** SVM, Naive Bayes, MLP, k-NN, Random Forest, Logistic Regression, Decision Tree.
 
-Nothing that depends on the split (reference set, bandwidth, centering, kernel PCA,
-hyperparameters) uses validation or test sequences. A new sequence is embedded by computing its
+Nothing that depends on the split (kernel centering, kernel PCA, classifier hyperparameters)
+uses validation or test sequences. A new sequence is embedded by computing its
 NCD to each training sequence and projecting.
 
 ## Evaluation protocol
@@ -34,8 +37,8 @@ NCD to each training sequence and projecting.
   thresholds at which a usable split cannot be formed are reported and skipped.
 - **Runs.** 10 runs per scheme. Each run uses a different split and model seed.
   All representations share the same splits, so comparisons are paired.
-- **Model selection.** Kernel bandwidth, number of components, and classifier hyperparameters are
-  chosen by validation macro-F1. The test partition is used only for the final numbers.
+- **Model selection.** Classifier hyperparameters are chosen by validation macro-F1
+  (the kernel settings of the main method are fixed; ablations that tune them use validation macro-F1). The test partition is used only for the final numbers.
 - **Metrics.** Accuracy; support-weighted precision, recall and F1; macro precision, recall and F1;
   ROC-AUC (one-vs-rest, macro-averaged, from predicted probabilities; decision values for the SVM).
 - **Statistics.** Mean, standard deviation and 95% confidence interval per configuration.
@@ -46,11 +49,28 @@ NCD to each training sequence and projecting.
 
 | Group | Representations |
 |---|---|
-| Compression-based | Gzip, Bz2, LZMA + kernel PCA |
+| Compression-based (main) | Gzip, Bz2, LZMA: elementwise kernel exp(-D'^2/2) + kernel PCA fitted on training sequences |
 | Foundation models (frozen, mean-pooled) | ESM-2 650M and ProtT5-XL-U50 for proteins; Nucleotide Transformer v2-500M for DNA |
+| Earlier-work baselines (re-implemented) | PWM2Vec, string kernel, autoencoder, WDGRL (all datasets); SeqVec, ProteinBERT fine-tuned end to end (proteins) |
 | Simple baselines | sequence length; residue composition (and GC content); 3-mer spectrum; compressed length |
-| Ablations | k-NN directly on NCD; distance profile without PCA; linear PCA; kernel applied elementwise to distances; transductive variant (elementwise kernel, kernel PCA fitted on all sequences before splitting) |
+| Ablations | k-NN directly on NCD; distance profile without PCA; linear PCA; Gaussian kernel on distance profiles (row kernel, bandwidth and components chosen on validation); elementwise kernel with bandwidth chosen on validation; transductive variant (kernel PCA fitted on all sequences before splitting) |
 | Controls | shuffled training labels; residue-shuffled sequences (composition preserved); random Gaussian features; label-permutation null distribution |
+
+### Earlier-work baselines
+
+Re-implemented from the original papers (details and parameters in `src/prior_baselines.py`),
+fitted on the training partition only and evaluated on the same splits and classifiers:
+
+| Method | Reference | Settings |
+|---|---|---|
+| PWM2Vec | Ali et al., Biology 2022 | k = 9, pseudocount 0.1, uniform background, log2 odds; per-sequence PWM; k-mer scores in order, zero-padded |
+| String kernel | Ali et al., IEEE/ACM TCBB 2023 (approximates Farhan et al., NeurIPS 2017) | k-spectrum kernel with k = 3, m = 0 (computed exactly); kernel PCA, 50 components |
+| Autoencoder | Xie et al., ICML 2016 | one-hot input; encoder input-512-128, mirrored decoder; MSE, Adam; early stopping on validation |
+| WDGRL | Shen et al., AAAI 2018 | one-hot input; extractor input-512-128; critic 128-64-1 with gradient penalty 10; 5 critic steps; source = training, target = unlabelled validation |
+| SeqVec | Heinzinger et al., BMC Bioinformatics 2019 | frozen ELMo; residue embeddings summed over layers, averaged over residues (1024-d) |
+| ProteinBERT | Brandes et al., Bioinformatics 2022 | authors' pretrained weights and fine-tuning procedure (frozen then unfrozen, early stopping on validation) |
+
+SeqVec and ProteinBERT need their own environments: `bash scripts/setup_prior.sh`.
 
 Cost is also measured: CPU time of all compression calls, peak memory, time to embed one new
 sequence on one CPU core, and foundation-model embedding time on GPU and on CPU.
@@ -129,6 +149,10 @@ bash scripts/run.sh ncd       # all-pairs NCD for each dataset and compressor
 bash scripts/run.sh fmgpu     # GPU machine: frozen foundation-model embeddings
 bash scripts/run.sh fmcpu     # CPU timing of the foundation models
 bash scripts/run.sh exp       # all representations x classifiers x runs
+bash scripts/run.sh prior     # earlier-work baselines (PWM2Vec, string kernel, autoencoder, WDGRL, SeqVec)
+bash scripts/run.sh seqvec    # SeqVec embeddings (then: bash scripts/run.sh seqvec_merge)
+bash scripts/run.sh pbert     # ProteinBERT fine-tuning on the protein datasets
+bash scripts/run.sh checks    # PSD and sensitivity checks of the main kernel
 bash scripts/run.sh post      # statistics, permutation null, timing, LaTeX tables
 bash scripts/run.sh status    # sessions and last log line of each
 ```
@@ -151,7 +175,10 @@ data/emb/<dataset>/                      foundation-model embeddings and timing
 results/<dataset>/<scheme>/seed*.csv     one row per representation and classifier
 results/summary/                         summary.csv, best_by_validation.csv, paired_tests.csv,
                                          kernel_grid_validation.csv, timing.csv, cluster_stats.csv
+results/<dataset>/<scheme>/seed*_prior.csv, seed*_pbert.csv   earlier-work baselines
+results/kernel_checks/                   eigenvalues and sensitivity of the main kernel
 results/tables/                          LaTeX tables generated from the files above
+splits/                                  split indices per dataset and scheme (export_splits.py)
 ```
 
 ## Code layout
@@ -169,6 +196,11 @@ results/tables/                          LaTeX tables generated from the files a
 | `src/aggregate.py` | summaries and paired statistical tests |
 | `src/perm_null.py` | label-permutation null distribution |
 | `src/timing_bench.py` | cost of embedding new sequences |
+| `src/prior_baselines.py` | PWM2Vec, string kernel, autoencoder, WDGRL, SeqVec classifiers |
+| `src/seqvec_embed.py` | SeqVec embeddings |
+| `src/proteinbert_ft.py` | ProteinBERT fine-tuning |
+| `src/kernel_checks.py` | eigenvalues and validation sensitivity of the main kernel |
+| `src/export_splits.py` | exact split indices with sequence identifiers and hashes |
 | `src/make_tables.py` | LaTeX tables |
 
 ## Compressor settings

@@ -54,11 +54,20 @@ def main():
     emb = ElmoEmbedder(os.path.join(a.model_dir, "options.json"), os.path.join(a.model_dir, "weights.hdf5"), cuda_device=-1)
     out = np.zeros((len(idx), 1024), dtype=np.float32)
     t = time.perf_counter()
+    done_part = od / "seqvec_part{}of{}_partial.npy".format(a.shard, a.nshards)
+    start = 0
+    if done_part.exists():  # resume
+        prev = np.load(str(done_part))
+        start = int((np.abs(prev).sum(axis=1) > 0).sum())
+        out[:start] = prev[:start]
     for j, i in enumerate(idx):
+        if j < start:
+            continue
         e = emb.embed_sentence(list(seqs[i]))  # (3, L, 1024)
         out[j] = e.sum(axis=0).mean(axis=0)
-        if j % 200 == 0:
+        if j % 20 == 0:
             print(time.strftime("[%Y-%m-%d %H:%M:%S]"), a.ds, "seqvec shard", a.shard, j, "/", len(idx), flush=True)
+            np.save(str(done_part), out)
     wall = time.perf_counter() - t
     np.save(str(od / "seqvec_part{}of{}.npy".format(a.shard, a.nshards)), out)
     json.dump({"n": len(seqs), "n_shard": len(idx), "embed_wall_s": wall, "threads": torch.get_num_threads(),

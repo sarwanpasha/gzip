@@ -39,6 +39,10 @@ def main():
     tf.random.set_seed(a.seed)
     np.random.seed(a.seed)
     from tensorflow import keras
+    # protein_bert's fine-tuning code calls optimizer.get_weights()/set_weights(), which only the
+    # legacy Keras optimizers provide in TensorFlow >= 2.11
+    if hasattr(keras.optimizers, "legacy"):
+        keras.optimizers.Adam = keras.optimizers.legacy.Adam
     from proteinbert import FinetuningModelGenerator, OutputSpec, OutputType, finetune, load_pretrained_model
     from proteinbert.conv_and_global_attention_model import get_model_with_hidden_layers_as_outputs
 

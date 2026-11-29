@@ -50,7 +50,9 @@ def main():
     seq_len = int(np.ceil((max(len(s) for s in seqs[used]) + 2) / 64) * 64)
     labels = sorted(set(y[sp["train"]]))
     keep_va = np.isin(y[sp["val"]], labels)
-    pre_gen, input_encoder = load_pretrained_model(local_model_dump_dir=str(p(cfg, "tools", "proteinbert")))
+    pre_gen, input_encoder = load_pretrained_model(local_model_dump_dir=str(p(cfg, "tools", "proteinbert")),
+                                                 local_model_dump_file_name="epoch_92400_sample_23500000.pkl",
+                                                 download_model_dump_if_not_exists=False)
     spec = OutputSpec(OutputType(False, "categorical"), labels)
     gen = FinetuningModelGenerator(pre_gen, spec, pretraining_model_manipulation_function=get_model_with_hidden_layers_as_outputs,
                                    dropout_rate=0.5)

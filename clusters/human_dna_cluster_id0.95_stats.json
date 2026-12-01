@@ -1,0 +1,29 @@
+{
+  "min_seq_id": 0.95,
+  "coverage": 0.8,
+  "n_sequences": 4380,
+  "n_clusters": 2708,
+  "largest_cluster": 32,
+  "largest_cluster_fraction": 0.0073059360730593605,
+  "n_singletons": 1924,
+  "size_quantiles": {
+    "0.5": 1.0,
+    "0.9": 3.0,
+    "0.99": 8.0
+  },
+  "top10_sizes": [
+    32,
+    22,
+    20,
+    19,
+    18,
+    16,
+    16,
+    16,
+    15,
+    14
+  ],
+  "n_clusters_with_mixed_labels": 0,
+  "feasible_all_seeds": true,
+  "n_feasible_seeds": 10
+}

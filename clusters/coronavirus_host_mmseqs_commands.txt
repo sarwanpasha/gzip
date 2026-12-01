@@ -1,0 +1,5 @@
+# MMseqs2 version: 20.ae60e
+mmseqs easy-cluster data/processed/coronavirus_host/sequences.fasta data/splits/coronavirus_host/cluster_id0.3/mm data/splits/coronavirus_host/cluster_id0.3/tmp --min-seq-id 0.3 -c 0.8 --cov-mode 0 --threads 8
+mmseqs easy-cluster data/processed/coronavirus_host/sequences.fasta data/splits/coronavirus_host/cluster_id0.5/mm data/splits/coronavirus_host/cluster_id0.5/tmp --min-seq-id 0.5 -c 0.8 --cov-mode 0 --threads 8
+mmseqs easy-cluster data/processed/coronavirus_host/sequences.fasta data/splits/coronavirus_host/cluster_id0.9/mm data/splits/coronavirus_host/cluster_id0.9/tmp --min-seq-id 0.9 -c 0.8 --cov-mode 0 --threads 8
+mmseqs easy-cluster data/processed/coronavirus_host/sequences.fasta data/splits/coronavirus_host/cluster_id0.99/mm data/splits/coronavirus_host/cluster_id0.99/tmp --min-seq-id 0.99 -c 0.8 --cov-mode 0 --threads 8

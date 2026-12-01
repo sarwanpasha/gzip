@@ -1,0 +1,7 @@
+# MMseqs2 version: 20.ae60e
+mmseqs easy-cluster data/processed/human_dna/sequences.fasta data/splits/human_dna/cluster_id0.5/mm data/splits/human_dna/cluster_id0.5/tmp --min-seq-id 0.5 -c 0.8 --cov-mode 0 --threads 8
+mmseqs easy-search data/splits/human_dna/cluster_id0.5/xsearch/test.fasta data/splits/human_dna/cluster_id0.5/xsearch/train.fasta data/splits/human_dna/cluster_id0.5/xsearch/hits.m8 data/splits/human_dna/cluster_id0.5/xsearch/tmp --threads 8 -s 7.5 --max-seqs 50 --search-type 3
+mmseqs easy-cluster data/processed/human_dna/sequences.fasta data/splits/human_dna/cluster_id0.8/mm data/splits/human_dna/cluster_id0.8/tmp --min-seq-id 0.8 -c 0.8 --cov-mode 0 --threads 8
+mmseqs easy-search data/splits/human_dna/cluster_id0.8/xsearch/test.fasta data/splits/human_dna/cluster_id0.8/xsearch/train.fasta data/splits/human_dna/cluster_id0.8/xsearch/hits.m8 data/splits/human_dna/cluster_id0.8/xsearch/tmp --threads 8 -s 7.5 --max-seqs 50 --search-type 3
+mmseqs easy-cluster data/processed/human_dna/sequences.fasta data/splits/human_dna/cluster_id0.95/mm data/splits/human_dna/cluster_id0.95/tmp --min-seq-id 0.95 -c 0.8 --cov-mode 0 --threads 8
+mmseqs easy-search data/splits/human_dna/cluster_id0.95/xsearch/test.fasta data/splits/human_dna/cluster_id0.95/xsearch/train.fasta data/splits/human_dna/cluster_id0.95/xsearch/hits.m8 data/splits/human_dna/cluster_id0.95/xsearch/tmp --threads 8 -s 7.5 --max-seqs 50 --search-type 3

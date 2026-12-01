@@ -217,3 +217,13 @@ window. `report.json` lists how many pairs exceed it, including each sequence pa
 ## License
 
 MIT
+
+## Cluster statistics
+
+The `clusters/` folder documents the MMseqs2 clustering of every dataset:
+
+- `cluster_stats.csv`: number of clusters, largest cluster, and size distribution per dataset and identity threshold.
+- `<dataset>_mmseqs_commands.txt`: the exact MMseqs2 commands and software version.
+- `<dataset>_cluster_id<t>_clusters.tsv`: cluster assignments (representative, member), using the `idx` column of `splits/<dataset>_index.csv`.
+- `<dataset>_cluster_id<t>_stats.json`: statistics of one clustering.
+- `partition_counts.csv`: number of sequences and classes in the training, validation, and test partition of every run.
